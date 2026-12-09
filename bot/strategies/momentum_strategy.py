@@ -359,6 +359,12 @@ class MomentumStrategy:
                     next_check = _now + datetime.timedelta(minutes=_minutes_to_add)
                     next_check = next_check.replace(second=5, microsecond=0)
 
+                    # 0. Check Mid-day Blackout before evaluating new setups (keep monitoring if position already open)
+                    if not self.active_position and self.gatekeeper.is_blackout_period():
+                        logger.info("Momentum: ⏸️ Execution Suspended - Mid-day Blackout.")
+                        time.sleep(10)
+                        continue
+
                     # 1. Check Max Daily Loss Limit before running analysis
                     if not self.gatekeeper.check_max_daily_loss(0.0):
                         logger.critical("Momentum: 🛑 Skipped trend check — Max Daily Loss limit reached.")
@@ -794,6 +800,11 @@ class MomentumStrategy:
         return rsi.fillna(50)
 
     def enter_position(self, expiry, leg, is_scale_in=False):
+        # 0. Check Mid-day Blackout for new entries
+        if not is_scale_in and self.gatekeeper.is_blackout_period():
+            logger.info("Momentum: ⏸️ Entry blocked — Mid-day Blackout active (11:30–13:00).")
+            return
+
         # 0. Check daily loss limit
         if not self.gatekeeper.check_max_daily_loss(0.0):
             logger.warning("Momentum: 🛑 Skipped entry because Max Daily Loss limit has been reached.")
