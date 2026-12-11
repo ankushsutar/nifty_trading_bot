@@ -230,11 +230,15 @@ class SafetyGatekeeper:
                     matched_qty = min(buy_qty, sell_qty)
                     realized_pnl = matched_qty * (sell_avg - buy_avg)
                     
-                    realised_field = pos.get('realisedprice') or pos.get('realisedpnl')
-                    if realised_field is not None:
+                    # Use broker-reported realised ONLY when explicitly provided (never fall back to m2m/realisedpnl,
+                    # which includes unrealized M2M and would double-count active_unrealized_pnl).
+                    realised_field = pos.get('realisedprice')
+                    if realised_field is not None and matched_qty > 0:
                         try:
-                            realized_pnl = float(realised_field)
-                        except ValueError:
+                            val = float(realised_field)
+                            if val != 0.0:
+                                realized_pnl = val
+                        except (ValueError, TypeError):
                             pass
                             
                     total_realized_pnl += realized_pnl

@@ -185,6 +185,9 @@ class GammaBlastStrategy:
             if not self.gatekeeper.is_market_open():
                 logger.warning("Gamma Blast: 🛑 Execution Aborted - Market is Closed.")
                 break
+            if self.trailing_manager.is_killswitch_time():
+                logger.info("Gamma Blast: ⏰ Past 15:10 Time Killswitch. Blocking new entries.")
+                break
             if self.gatekeeper.is_blackout_period():
                 logger.info("Gamma Blast: ⏸️ Execution Suspended - Mid-day Blackout.")
                 time.sleep(60)
@@ -345,6 +348,26 @@ class GammaBlastStrategy:
 
             # 3. Determine Leg (Trend Direction)
             leg = "CE" if ema9 > ema21 else "PE"
+
+            # --- RSI OVEREXTENSION FILTER ---
+            # Prevent buying exhausted moves at extreme RSI bottoms/tops (e.g. PE at RSI 21.5)
+            _entry_rsi = float(self.last_analysis.get('entry_rsi', 50.0))
+            _rsi_cap = 72.0 if _regime_now == "TRENDING" else 68.0
+            _rsi_floor = 28.0 if _regime_now == "TRENDING" else 32.0
+            if leg == "CE" and _entry_rsi > _rsi_cap:
+                logger.warning(
+                    f"Gamma Blast: 🛑 RSI Overextension Filter: RSI={_entry_rsi:.1f} > {_rsi_cap}. "
+                    "Skipping overbought CE entry."
+                )
+                time.sleep(30)
+                continue
+            if leg == "PE" and _entry_rsi < _rsi_floor:
+                logger.warning(
+                    f"Gamma Blast: 🛑 RSI Overextension Filter: RSI={_entry_rsi:.1f} < {_rsi_floor}. "
+                    "Skipping oversold PE entry."
+                )
+                time.sleep(30)
+                continue
             
             # --- STRUCTURAL RESET GATE (PRO-TRADER MODE) ---
             # If the last trade was an SL, and we're attempting to re-enter in SAME direction:
@@ -834,6 +857,9 @@ class GammaBlastStrategy:
                     else:
                         logger.critical("🛑 EMERGENCY: Account Daily Loss Limit Breach in Gamma Blast!")
                         self.exit_market(token, symbol, remaining_qty, "MAX_DAILY_LOSS", trade_id, sl_oid)
+                    from bot.core.kill_switch import activate_kill_switch
+                    activate_kill_switch()
+                    self.running = False
                     break
 
                 # ── Trend-fade check + status heartbeat (throttled to every 30s) ──
